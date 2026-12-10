@@ -39,7 +39,7 @@ on:
         default: ""
         type: string
       aliyun_namespace:
-        description: "阿里云 ACR 命名空间（个人版填阿里云账号 ID）；留空则取 vars.ALIYUN_NAMESPACE / secrets.ALIYUN_NAMESPACE"
+        description: "阿里云 ACR 命名空间（控制台里的空间名；个人版空间名就是阿里云账号 ID，企业版可自建）；留空则取 vars.ALIYUN_NAMESPACE / secrets.ALIYUN_NAMESPACE"
         required: false
         default: ""
         type: string
@@ -364,6 +364,32 @@ jobs:
           pattern: fp-browser-*
           path: /tmp/digests
 
+      - name: Normalize digest layout
+        run: |
+          set -euo pipefail
+          BASE=/tmp/digests
+          find "$BASE" -type f -name digest | while IFS= read -r path; do
+            dir=$(basename "$(dirname "$path")")
+            arch="${dir##*-}"
+            case "$arch" in
+              amd64|arm64) ;;
+              *) echo "skip: $path" >&2; continue ;;
+            esac
+            mkdir -p "$BASE/$arch"
+            if [ "$path" != "$BASE/$arch/digest" ]; then
+              mv -f "$path" "$BASE/$arch/digest"
+            fi
+          done
+          for arch in amd64 arm64; do
+            if [ ! -s "$BASE/$arch/digest" ]; then
+              echo "error: 缺少 $arch 的 digest（$BASE/$arch/digest）" >&2
+              find "$BASE" -type f >&2
+              exit 1
+            fi
+          done
+          find "$BASE" -mindepth 1 -maxdepth 1 -type d ! -name amd64 ! -name arm64 -empty -delete
+          ls -l "$BASE/amd64/digest" "$BASE/arm64/digest"
+
       - uses: docker/setup-buildx-action@v3
 
       - name: Login registries
@@ -400,6 +426,19 @@ jobs:
         with:
           pattern: fp-gateway-*
           path: /tmp/digests
+
+      - name: Normalize digest layout
+        run: |
+          set -euo pipefail
+          for path in /tmp/digests/*/digest; do
+            [ -e "$path" ] || continue
+            dir="${path%/digest}"
+            arch="${dir##*-}"
+            mkdir -p "/tmp/digests/$arch"
+            mv "$path" "/tmp/digests/$arch/digest"
+          done
+          rmdir /tmp/digests/fp-gateway-* 2>/dev/null || true
+          ls -l /tmp/digests/amd64/digest /tmp/digests/arm64/digest
 
       - uses: docker/setup-buildx-action@v3
 
