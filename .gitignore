@@ -3,6 +3,7 @@
 *.env
 .env.*
 !.env.example
+!.env.release.example
 
 # Browser profile & manager runtime data
 profile/

@@ -1,103 +1,161 @@
 # 使用预构建镜像运行（不本地构建），镜像由 .github/workflows/publish-images.yml 发布。
-# 与原 compose.yaml 独立：容器名带 -release 后缀，可同时保留原文件互不影响。
+# 与原 compose.yaml 独立：容器名带 -release 后缀、专用网络、专用 profile 目录、不同宿主机端口，
+# 可与原有部署同时运行互不影响。
 #
 # 用法：
-#   IMAGE_REGISTRY=ghcr.io/ldxw/agent-fingerprint-browser IMAGE_TAG=latest \
-#     docker compose -f compose.release.yaml up -d
+#   1) cp .env.release.example .env 并替换其中的占位值
+#   2) docker compose -f compose.release.yaml up -d
 #
-# 变量：
+# 变量（均在 .env 中配置，值统一用双引号包裹）：
 #   IMAGE_REGISTRY  镜像仓库前缀（默认 ghcr.io/ldxw/agent-fingerprint-browser）
 #   IMAGE_TAG       镜像标签（默认 latest；也可用具体版本号如 0.5.1）
+#   FP_NETWORK      本部署专用 Docker 网络名（默认 fp-net-release）
+# Compose 项目名独立，与原有 compose.yaml 的 project 名区分
+name: "fp-browser-release"
 services:
   fp-browser:
+    # 主镜像：指纹浏览器内核 + 管理台 + noVNC + RDP
     image: "${IMAGE_REGISTRY:-ghcr.io/ldxw/agent-fingerprint-browser}:${IMAGE_TAG:-latest}"
-    container_name: fp-browser-release
-    restart: unless-stopped
+    # 容器名加 -release 后缀，避免与开发部署的 fp-browser 冲突
+    container_name: "fp-browser-release"
+    # 退出后自动重启，除非手动停止
+    restart: "unless-stopped"
+    # 启用 init 进程回收僵尸子进程
     init: true
-    stop_grace_period: 25s
-    shm_size: 1g
+    # 停止时给浏览器留出 25 秒优雅退出
+    stop_grace_period: "25s"
+    # /dev/shm 大小，Chromium 多标签需要较大共享内存
+    shm_size: "1g"
     networks:
-      - fp-net
+      - fp-net-release
     environment:
+      # 浏览器内核适配器（apostate-chromium 为默认 155 内核）
       FP_BROWSER_ENGINE: "${FP_BROWSER_ENGINE:-apostate-chromium}"
+      # 工作区 Chromium 进程使用的非 root 用户
       FP_BROWSER_USER: "${FP_BROWSER_USER:-fpbrowser}"
+      # Chromium 沙箱模式：auto 时按宿主机 userns 能力自动决定
       FP_USE_SANDBOX: "${FP_USE_SANDBOX:-auto}"
+      # Canvas/WebGL 边缘噪声开关，默认关闭以保持原生像素
       FP_APOSTATE_NOISE: "${FP_APOSTATE_NOISE:-false}"
+      # CDP 监听地址，0.0.0.0 供网关容器访问
       FP_CDP_BIND_ADDR: "${FP_CDP_BIND_ADDR:-0.0.0.0}"
-      FP_SEED: "${FP_SEED:-10042001}"
+      # 默认工作区 env-01 的指纹种子
+      FP_SEED: "${FP_SEED:-20260401}"
+      # 默认工作区模拟的操作系统
       FP_PLATFORM: "${FP_PLATFORM:-windows}"
+      # 默认工作区的浏览器语言
       FP_LANG: "${FP_LANG:-en-US}"
+      # 默认工作区的时区
       FP_TIMEZONE: "${FP_TIMEZONE:-UTC}"
+      # 虚拟桌面分辨率
       SCREEN_SIZE: "${SCREEN_SIZE:-1920,1080}"
+      # GL 后端
       GL_BACKEND: "${GL_BACKEND:-gl}"
-      TLS_CN: "${TLS_CN:-fp-browser.local}"
+      # 自签证书通用名称
+      TLS_CN: "${TLS_CN:-fp-browser-release.local}"
+      # 是否启用 Web noVNC 桌面
       ENABLE_NOVNC: "${ENABLE_NOVNC:-true}"
-      RDP_USER: "${RDP_USER:-admin}"
+      # RDP 登录账号
+      RDP_USER: "${RDP_USER:-releaseadmin}"
+      # RDP 登录密码（必填）
       RDP_PASSWORD: "${RDP_PASSWORD:?Please set RDP_PASSWORD in .env}"
+      # noVNC 会话密码，留空表示不设
       VNC_PASSWORD: "${VNC_PASSWORD:-}"
+      # Web 管理台登录密码（必填）
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Please set ADMIN_PASSWORD in .env}"
+      # 容器内部组件通信令牌（必填）
       MANAGER_INTERNAL_TOKEN: "${MANAGER_INTERNAL_TOKEN:?Please set MANAGER_INTERNAL_TOKEN in .env}"
+      # CDP 网关路径鉴权令牌（必填）
       CDP_TOKEN: "${CDP_TOKEN:?Please set CDP_TOKEN in .env}"
-      PUBLIC_GATEWAY_URL: "${PUBLIC_GATEWAY_URL:-https://your-cdp-domain.example.com}"
+      # 公网网关地址，用于管理台展示
+      PUBLIC_GATEWAY_URL: "${PUBLIC_GATEWAY_URL:-https://cdp-release.example.com}"
     ports:
-      - "0.0.0.0:${RDP_PORT:-53389}:3389"
-      - "127.0.0.1:${NOVNC_PORT:-6081}:6080"
-      - "127.0.0.1:${PANEL_PORT:-9300}:9300"
+      # RDP 远程桌面，默认 53390（开发部署为 53389）
+      - "0.0.0.0:${RDP_PORT:-53390}:3389"
+      # noVNC 网页桌面，仅本机监听，默认 6082（开发部署为 6081）
+      - "127.0.0.1:${NOVNC_PORT:-6082}:6080"
+      # Web 管理台，仅本机监听，默认 9301（开发部署为 9300）
+      - "127.0.0.1:${PANEL_PORT:-9301}:9300"
     volumes:
-      - ./profile:/profile
+      # 独立 profile 目录，与开发部署的 ./profile 分开存放
+      - "./profile-release:/profile"
     security_opt:
-      - no-new-privileges:true
+      # 禁止进程通过 setuid 提权
+      - "no-new-privileges:true"
     ulimits:
+      # 关闭 core dump
       core: 0
     logging:
       driver: "json-file"
       options:
+        # 单个日志文件上限
         max-size: "200m"
+        # 保留的日志文件数量
         max-file: "5"
     healthcheck:
+      # 管理台健康检查
       test: ["CMD", "curl", "-sf", "http://127.0.0.1:9300/api/health"]
-      interval: 30s
-      timeout: 5s
+      interval: "30s"
+      timeout: "5s"
       retries: 3
-      start_period: 20s
+      start_period: "20s"
 
   fp-gateway:
+    # 网关镜像：CDP 鉴权、租约锁与只读过滤
     image: "${IMAGE_REGISTRY:-ghcr.io/ldxw/agent-fingerprint-browser}-gateway:${IMAGE_TAG:-latest}"
-    container_name: fp-gateway-release
-    restart: unless-stopped
+    # 容器名加 -release 后缀，避免与开发部署的 fp-gateway 冲突
+    container_name: "fp-gateway-release"
+    # 退出后自动重启，除非手动停止
+    restart: "unless-stopped"
     networks:
-      - fp-net
+      - fp-net-release
     ports:
-      - "127.0.0.1:${GATEWAY_PORT:-9224}:9224"
+      # CDP 网关，仅本机监听，默认 9225（开发部署为 9224）
+      - "127.0.0.1:${GATEWAY_PORT:-9225}:9224"
     depends_on:
       fp-browser:
-        condition: service_healthy
+        # 等主容器健康检查通过后再启动网关
+        condition: "service_healthy"
     security_opt:
-      - no-new-privileges:true
+      # 禁止进程通过 setuid 提权
+      - "no-new-privileges:true"
     ulimits:
+      # 关闭 core dump
       core: 0
     logging:
       driver: "json-file"
       options:
+        # 单个日志文件上限
         max-size: "200m"
+        # 保留的日志文件数量
         max-file: "5"
     healthcheck:
+      # 带令牌访问网关健康检查端点
       test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:9224/' + os.environ['CDP_TOKEN'] + '/health', timeout=3)"]
-      interval: 30s
-      timeout: 5s
+      interval: "30s"
+      timeout: "5s"
       retries: 3
-      start_period: 10s
+      start_period: "10s"
     environment:
+      # 管理台内部地址（走专用网络的服务名）
       MANAGER_BASE: "http://fp-browser:9300"
+      # 上游 CDP 所在主机名
       CDP_UPSTREAM_HOST: "fp-browser"
+      # 上游 CDP 完整地址
       CDP_UPSTREAM: "http://fp-browser:19201"
+      # 网关监听端口（容器内固定 9224）
       PORT: "9224"
+      # CDP 网关路径鉴权令牌（必填）
       CDP_TOKEN: "${CDP_TOKEN:?Please set CDP_TOKEN in .env}"
+      # 容器内部组件通信令牌（必填）
       MANAGER_INTERNAL_TOKEN: "${MANAGER_INTERNAL_TOKEN:?Please set MANAGER_INTERNAL_TOKEN in .env}"
-      PUBLIC_GATEWAY_URL: "${PUBLIC_GATEWAY_URL:-https://your-cdp-domain.example.com}"
+      # 公网网关地址
+      PUBLIC_GATEWAY_URL: "${PUBLIC_GATEWAY_URL:-https://cdp-release.example.com}"
+      # 公网 WSS 基地址，留空表示不重写
       PUBLIC_WS_BASE: "${PUBLIC_WS_BASE:-}"
 
 networks:
-  fp-net:
-    name: fp-net
-    driver: bridge
+  fp-net-release:
+    # 专用网络名，与开发部署的 fp-net 区分
+    name: "${FP_NETWORK:-fp-net-release}"
+    driver: "bridge"
