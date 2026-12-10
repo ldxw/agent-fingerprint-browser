@@ -1,0 +1,103 @@
+# 使用预构建镜像运行（不本地构建），镜像由 .github/workflows/publish-images.yml 发布。
+# 与原 compose.yaml 独立：容器名带 -release 后缀，可同时保留原文件互不影响。
+#
+# 用法：
+#   IMAGE_REGISTRY=ghcr.io/ldxw/agent-fingerprint-browser IMAGE_TAG=latest \
+#     docker compose -f compose.release.yaml up -d
+#
+# 变量：
+#   IMAGE_REGISTRY  镜像仓库前缀（默认 ghcr.io/ldxw/agent-fingerprint-browser）
+#   IMAGE_TAG       镜像标签（默认 latest；也可用具体版本号如 0.5.1）
+services:
+  fp-browser:
+    image: "${IMAGE_REGISTRY:-ghcr.io/ldxw/agent-fingerprint-browser}:${IMAGE_TAG:-latest}"
+    container_name: fp-browser-release
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 25s
+    shm_size: 1g
+    networks:
+      - fp-net
+    environment:
+      FP_BROWSER_ENGINE: "${FP_BROWSER_ENGINE:-apostate-chromium}"
+      FP_BROWSER_USER: "${FP_BROWSER_USER:-fpbrowser}"
+      FP_USE_SANDBOX: "${FP_USE_SANDBOX:-auto}"
+      FP_APOSTATE_NOISE: "${FP_APOSTATE_NOISE:-false}"
+      FP_CDP_BIND_ADDR: "${FP_CDP_BIND_ADDR:-0.0.0.0}"
+      FP_SEED: "${FP_SEED:-10042001}"
+      FP_PLATFORM: "${FP_PLATFORM:-windows}"
+      FP_LANG: "${FP_LANG:-en-US}"
+      FP_TIMEZONE: "${FP_TIMEZONE:-UTC}"
+      SCREEN_SIZE: "${SCREEN_SIZE:-1920,1080}"
+      GL_BACKEND: "${GL_BACKEND:-gl}"
+      TLS_CN: "${TLS_CN:-fp-browser.local}"
+      ENABLE_NOVNC: "${ENABLE_NOVNC:-true}"
+      RDP_USER: "${RDP_USER:-admin}"
+      RDP_PASSWORD: "${RDP_PASSWORD:?Please set RDP_PASSWORD in .env}"
+      VNC_PASSWORD: "${VNC_PASSWORD:-}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Please set ADMIN_PASSWORD in .env}"
+      MANAGER_INTERNAL_TOKEN: "${MANAGER_INTERNAL_TOKEN:?Please set MANAGER_INTERNAL_TOKEN in .env}"
+      CDP_TOKEN: "${CDP_TOKEN:?Please set CDP_TOKEN in .env}"
+      PUBLIC_GATEWAY_URL: "${PUBLIC_GATEWAY_URL:-https://your-cdp-domain.example.com}"
+    ports:
+      - "0.0.0.0:${RDP_PORT:-53389}:3389"
+      - "127.0.0.1:${NOVNC_PORT:-6081}:6080"
+      - "127.0.0.1:${PANEL_PORT:-9300}:9300"
+    volumes:
+      - ./profile:/profile
+    security_opt:
+      - no-new-privileges:true
+    ulimits:
+      core: 0
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "200m"
+        max-file: "5"
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9300/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  fp-gateway:
+    image: "${IMAGE_REGISTRY:-ghcr.io/ldxw/agent-fingerprint-browser}-gateway:${IMAGE_TAG:-latest}"
+    container_name: fp-gateway-release
+    restart: unless-stopped
+    networks:
+      - fp-net
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-9224}:9224"
+    depends_on:
+      fp-browser:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    ulimits:
+      core: 0
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "200m"
+        max-file: "5"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:9224/' + os.environ['CDP_TOKEN'] + '/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    environment:
+      MANAGER_BASE: "http://fp-browser:9300"
+      CDP_UPSTREAM_HOST: "fp-browser"
+      CDP_UPSTREAM: "http://fp-browser:19201"
+      PORT: "9224"
+      CDP_TOKEN: "${CDP_TOKEN:?Please set CDP_TOKEN in .env}"
+      MANAGER_INTERNAL_TOKEN: "${MANAGER_INTERNAL_TOKEN:?Please set MANAGER_INTERNAL_TOKEN in .env}"
+      PUBLIC_GATEWAY_URL: "${PUBLIC_GATEWAY_URL:-https://your-cdp-domain.example.com}"
+      PUBLIC_WS_BASE: "${PUBLIC_WS_BASE:-}"
+
+networks:
+  fp-net:
+    name: fp-net
+    driver: bridge
