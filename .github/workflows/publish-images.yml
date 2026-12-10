@@ -247,7 +247,7 @@ jobs:
         env:
           REPOS: ${{ needs.prepare.outputs.server_repos }}
         run: |
-          echo 'outputs=type=image,"name='"$REPOS"'",name-canonical=true,push-by-digest=true' >> "$GITHUB_OUTPUT"
+          echo 'outputs=type=image,"name='"$REPOS"'",name-canonical=true,push=true,push-by-digest=true' >> "$GITHUB_OUTPUT"
 
       - name: Build ${{ matrix.arch }} and push by digest
         id: build
@@ -321,7 +321,7 @@ jobs:
         env:
           REPOS: ${{ needs.prepare.outputs.gateway_repos }}
         run: |
-          echo 'outputs=type=image,"name='"$REPOS"'",name-canonical=true,push-by-digest=true' >> "$GITHUB_OUTPUT"
+          echo 'outputs=type=image,"name='"$REPOS"'",name-canonical=true,push=true,push-by-digest=true' >> "$GITHUB_OUTPUT"
 
       - name: Build ${{ matrix.arch }} and push by digest
         id: build
