@@ -8,7 +8,7 @@
 #
 # 变量（均在 .env 中配置，值统一用双引号包裹）：
 #   IMAGE_REGISTRY  镜像仓库前缀（默认 ghcr.io/ldxw/agent-fingerprint-browser）
-#   IMAGE_TAG       镜像标签（默认 latest；也可用具体版本号如 0.5.1）
+#   IMAGE_TAG       镜像标签（默认 latest；也可用具体版本号如 v0.5.1）
 #   FP_NETWORK      本部署专用 Docker 网络名（默认 fp-net-release）
 # Compose 项目名独立，与原有 compose.yaml 的 project 名区分
 name: "fp-browser-release"

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "上游 apostate 版本号（0.5.1 / v0.5.1）；留空或 latest 表示拉最新版"
+        description: "上游 apostate 版本号（0.5.1 / v0.5.1）；留空或 latest 表示拉最新版。发布出的版本标签统一为 v 前缀（如 v0.5.1）"
         required: false
         default: "latest"
         type: string
@@ -477,6 +477,10 @@ jobs:
           BUILD_SERVER: ${{ inputs.build_server }}
           BUILD_GATEWAY: ${{ inputs.build_gateway }}
         run: |
+          case "$VERSION" in
+            v*) VERSION_TAG="$VERSION" ;;
+            *) VERSION_TAG="v$VERSION" ;;
+          esac
           {
             echo "### 发布完成"
             echo ""
@@ -485,12 +489,12 @@ jobs:
             echo '```text'
             if [ "$BUILD_SERVER" = "true" ]; then
               for repo in ${SERVER_REPOS//,/ }; do
-                echo "${repo}:latest  /  ${repo}:${VERSION}"
+                echo "${repo}:latest  /  ${repo}:${VERSION_TAG}"
               done
             fi
             if [ "$BUILD_GATEWAY" = "true" ]; then
               for repo in ${GATEWAY_REPOS//,/ }; do
-                echo "${repo}:latest  /  ${repo}:${VERSION}"
+                echo "${repo}:latest  /  ${repo}:${VERSION_TAG}"
               done
             fi
             echo '```'
